@@ -1,84 +1,31 @@
-export interface Project {
-  id: string;
-  nombre: string;
-  descripcion: string | null;
-  cliente: string | null;
-  fecha_creacion: string;
-  fecha_actualizacion: string;
-  latitud: number | null;
-  longitud: number | null;
-  direccion: string | null;
-  colindante_norte: string | null;
-  colindante_sur: string | null;
-  colindante_este: string | null;
-  colindante_oeste: string | null;
-  ruta_archivo: string | null;
-  miniatura: string | null;
-  etiquetas: string | null;
-  estado: string | null;
+export interface MapInfo {
+  path: string;
+  name: string;
+  metadata: MapMetadata;
+  tile_count: number;
 }
 
-export interface ProjectSummary {
-  id: string;
-  nombre: string;
-  cliente: string | null;
-  latitud: number | null;
-  longitud: number | null;
-  direccion: string | null;
-  estado: string | null;
-  fecha_actualizacion: string;
+export interface MapMetadata {
+  name: string | null;
+  format: string | null;
+  bounds: string | null;
+  center: string | null;
+  minzoom: number | null;
+  maxzoom: number | null;
+  description: string | null;
+  attribution: string | null;
+  scheme: string | null;
+  json: string | null;
 }
 
-export interface CreateProject {
-  nombre: string;
-  descripcion?: string | null;
-  cliente?: string | null;
-  latitud?: number | null;
-  longitud?: number | null;
-  direccion?: string | null;
-  colindante_norte?: string | null;
-  colindante_sur?: string | null;
-  colindante_este?: string | null;
-  colindante_oeste?: string | null;
-  ruta_archivo?: string | null;
-  etiquetas?: string | null;
-  estado?: string | null;
+export interface MapConfig {
+  center: [number, number];
+  zoom: number;
+  min_zoom: number;
+  max_zoom: number;
 }
 
-export interface UpdateProject {
-  id: string;
-  nombre?: string | null;
-  descripcion?: string | null;
-  cliente?: string | null;
-  latitud?: number | null;
-  longitud?: number | null;
-  direccion?: string | null;
-  colindante_norte?: string | null;
-  colindante_sur?: string | null;
-  colindante_este?: string | null;
-  colindante_oeste?: string | null;
-  ruta_archivo?: string | null;
-  etiquetas?: string | null;
-  estado?: string | null;
-}
-
-export interface ProjectFilter {
-  query?: string;
-  estado?: string;
-  etiquetas?: string;
-}
-
-export interface DbStats {
-  project_count: number;
-  db_size_kb: number;
-}
-
-export interface MapMarker {
-  id: string;
-  nombre: string;
-  latitud: number;
-  longitud: number;
-  cliente: string | null;
-  direccion: string | null;
-  estado: string | null;
+export interface CursorCoords {
+  lat: number;
+  lng: number;
 }

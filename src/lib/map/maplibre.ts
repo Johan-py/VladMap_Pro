@@ -73,7 +73,7 @@ export function createOfflineStyle(format: TileFormat, vectorLayers?: string[]):
 
   if (format === "pbf") {
     const layers: maplibregl.LayerSpecification[] = (vectorLayers ?? ["osm"]).map((layerId) => ({
-      id: `layer-${layerId}`,
+      id: `layer-${layerId}`, 
       type: "fill",
       source: "offline",
       "source-layer": layerId,

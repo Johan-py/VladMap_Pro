@@ -1,7 +1,7 @@
 import { writable } from "svelte/store";
-import type { MapInfo, MapConfig, CursorCoords } from "$lib/types";
+import type { MapInfo, MapConfig, CursorCoords, MapSource } from "$lib/types";
 
-export const mapStyle = writable<"offline" | "online">("offline");
+export const mapSource = writable<MapSource>("offline");
 export const mapCenter = writable<[number, number]>([-66.1568, -17.3895]);
 export const mapZoom = writable(13);
 export const mapLoaded = writable(false);

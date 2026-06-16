@@ -2,16 +2,21 @@
   import { onMount, onDestroy } from "svelte";
   import type maplibregl from "maplibre-gl";
   import { createMap, destroyMap, setTilePath, createOfflineStyle, createOnlineStyle, type MapConfig, type TileFormat } from "$lib/map/maplibre";
+  import { createGoogleMap, destroyGoogleMap } from "$lib/map/google-maps";
   import { invoke } from "@tauri-apps/api/core";
-  import { cursorCoords, cursorZoom, mapLoaded, mapZoom, mapStyle, currentMapPath, currentMapConfig, mapError } from "$lib/stores/map";
-  import type { MapInfo } from "$lib/types";
+  import { cursorCoords, cursorZoom, mapLoaded, mapZoom, mapSource, currentMapPath, currentMapConfig, mapError } from "$lib/stores/map";
+  import type { MapInfo, MapSource } from "$lib/types";
 
   let mapContainer: HTMLDivElement;
-  let map: maplibregl.Map;
+  let googleContainer: HTMLDivElement;
+  let map: maplibregl.Map | null = null;
   let maps: MapInfo[] = [];
   let selectedMapPath: string | null = null;
   let isLoading = true;
   let loadError: string | null = null;
+
+  const DEFAULT_CENTER: [number, number] = [-66.1568, -17.3895];
+  const DEFAULT_ZOOM = 13;
 
   function getTileFormat(metadata: MapInfo["metadata"]): TileFormat {
     const fmt = metadata.format ?? "png";
@@ -45,13 +50,13 @@
     };
   }
 
-  function applyMapConfig(map: maplibregl.Map, m: MapInfo, config: { center: [number, number]; zoom: number; min_zoom: number; max_zoom: number }) {
+  function applyMapConfig(mp: maplibregl.Map, m: MapInfo, config: { center: [number, number]; zoom: number; min_zoom: number; max_zoom: number }) {
     const tileFormat = getTileFormat(m.metadata);
     setTilePath(m.path, tileFormat);
-    map.setMinZoom(config.min_zoom);
-    map.setMaxZoom(config.max_zoom);
-    map.setCenter(config.center);
-    map.setZoom(config.zoom);
+    mp.setMinZoom(config.min_zoom);
+    mp.setMaxZoom(config.max_zoom);
+    mp.setCenter(config.center);
+    mp.setZoom(config.zoom);
   }
 
   async function loadMapInfo(m: MapInfo): Promise<{ center: [number, number]; zoom: number; min_zoom: number; max_zoom: number }> {
@@ -72,10 +77,126 @@
     return config;
   }
 
+  function setupMapEvents(mp: maplibregl.Map) {
+    mp.on("mousemove", (e) => {
+      cursorCoords.set({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+      cursorZoom.set(mp.getZoom());
+      mapZoom.set(mp.getZoom());
+    });
+
+    mp.on("zoomend", () => {
+      cursorZoom.set(mp.getZoom());
+      mapZoom.set(mp.getZoom());
+    });
+
+    mp.on("load", () => {
+      isLoading = false;
+    });
+
+    mp.on("error", (e) => {
+      console.error("MapLibre error:", e.error?.message);
+    });
+  }
+
+  async function initOfflineMap(m: MapInfo) {
+    try {
+      const gisConfig = await loadMapInfo(m);
+      const mc = buildMapConfig(m);
+      mc.center = gisConfig.center;
+      mc.zoom = gisConfig.zoom;
+      mc.minZoom = gisConfig.min_zoom;
+      mc.maxZoom = gisConfig.max_zoom;
+      map = createMap(mc);
+      mapLoaded.set(true);
+      setupMapEvents(map);
+    } catch (e) {
+      loadError = `Error al cargar el mapa: ${e}`;      mapError.set(loadError);
+      isLoading = false;
+      return;   // evitar seguir usando `map` si es null
+    }
+
+  }
+
+  function initOsmMap() {
+    map = createMap({
+      container: mapContainer,
+      mode: "online",
+      center: DEFAULT_CENTER,
+      zoom: DEFAULT_ZOOM,
+      minZoom: 2,
+      maxZoom: 19,
+    });
+    mapLoaded.set(true);
+    setupMapEvents(map);
+  }
+
+  async function initGoogleMap() {
+    try {
+      const gMap = await createGoogleMap(googleContainer, DEFAULT_CENTER, DEFAULT_ZOOM);
+
+      gMap.addListener("mousemove", (e: google.maps.MapMouseEvent) => {
+        if (e.latLng) {
+          cursorCoords.set({ lat: e.latLng.lat(), lng: e.latLng.lng() });
+          cursorZoom.set(gMap.getZoom() ?? 0);
+          mapZoom.set(gMap.getZoom() ?? 0);
+        }
+      });
+
+      gMap.addListener("zoom_changed", () => {
+        cursorZoom.set(gMap.getZoom() ?? 0);
+        mapZoom.set(gMap.getZoom() ?? 0);
+      });
+
+      mapLoaded.set(true);
+    } catch (e) {
+      loadError = `Error al cargar Google Maps: ${e}`;
+      mapError.set(loadError);
+    }
+    isLoading = false;
+  }
+
+  function destroyCurrentMap() {
+    if (map) {
+      destroyMap(map);
+      map = null;
+    }
+    destroyGoogleMap();
+  }
+
+  async function switchSource(source: MapSource) {
+    if (source === $mapSource) return;
+    if (source === "offline" && maps.length === 0) return;
+
+    isLoading = true;
+    loadError = null;
+    mapError.set(null);
+    mapLoaded.set(false);
+
+    destroyCurrentMap();
+    mapSource.set(source); 
+
+    switch (source) {
+      case "offline": {
+        const targetMap = maps[0];
+        selectedMapPath = targetMap.path;
+        currentMapPath.set(targetMap.path);
+        await initOfflineMap(targetMap);
+        break;
+      }
+      case "osm":
+        currentMapPath.set(null);
+        initOsmMap();
+        break;
+      case "google":
+        currentMapPath.set(null);
+        await initGoogleMap();
+        break;
+    }
+  }
+
   onMount(async () => {
     try {
-      const available = await invoke<MapInfo[]>("get_available_maps");
-      maps = available;
+      maps = await invoke<MapInfo[]>("get_available_maps");
     } catch (e) {
       loadError = `Error al buscar mapas: ${e}`;
       mapError.set(loadError);
@@ -83,59 +204,21 @@
       return;
     }
 
-    if (maps.length === 0) {
-      loadError = "No se encontraron archivos MBTiles. Coloca un archivo .mbtiles en la carpeta data/maps/ del proyecto y reinicia la aplicación.";
-      mapError.set(loadError);
-      isLoading = false;
-      return;
-    }
-
-    const firstMap = maps[0];
-    selectedMapPath = firstMap.path;
-    currentMapPath.set(firstMap.path);
-
-    try {
-      const gisConfig = await loadMapInfo(firstMap);
-
-      const mapConfig = buildMapConfig(firstMap);
-      mapConfig.center = gisConfig.center;
-      mapConfig.zoom = gisConfig.zoom;
-      mapConfig.minZoom = gisConfig.min_zoom;
-      mapConfig.maxZoom = gisConfig.max_zoom;
-
-      map = createMap(mapConfig);
-      mapLoaded.set(true);
-
-      map.on("mousemove", (e) => {
-        cursorCoords.set({ lat: e.lngLat.lat, lng: e.lngLat.lng });
-        cursorZoom.set(map.getZoom());
-        mapZoom.set(map.getZoom());
-      });
-
-      map.on("zoomend", () => {
-        cursorZoom.set(map.getZoom());
-        mapZoom.set(map.getZoom());
-      });
-
-      map.on("load", () => {
-        isLoading = false;
-      });
-
-      map.on("error", (e) => {
-        console.error("MapLibre error:", e.error?.message);
-      });
-    } catch (e) {
-      loadError = `Error al cargar el mapa: ${e}`;
-      mapError.set(loadError);
-      isLoading = false;
+    if (maps.length > 0) {
+      selectedMapPath = maps[0].path;
+      currentMapPath.set(maps[0].path);
+      await initOfflineMap(maps[0]);
+    } else {
+      initOsmMap();
     }
   });
 
   onDestroy(() => {
-    destroyMap(map);
+    destroyCurrentMap();
   });
 
   async function selectMap(path: string) {
+    if ($mapSource !== "offline") return;
     const m = maps.find((mm) => mm.path === path);
     if (!m) return;
 
@@ -148,22 +231,33 @@
 
       setTilePath(path, tileFormat);
 
-      const style = $mapStyle === "online"
-        ? createOnlineStyle()
-        : createOfflineStyle(tileFormat, getVectorLayers(m.metadata));
-
-      map.setStyle(style);
-      map.once("style.load", () => {
-        applyMapConfig(map, m, gisConfig);
-      });
+      if (map) {
+        map.setStyle(createOfflineStyle(tileFormat, getVectorLayers(m.metadata)));
+        map.once("style.load", () => {
+          if (map) applyMapConfig(map, m, gisConfig);
+        });
+      }
     } catch (e) {
       console.error("Error al cambiar de mapa:", e);
     }
   }
+
+  function sourceLabel(source: MapSource): string {
+    switch (source) {
+      case "offline": return "Local";
+      case "osm": return "OSM";
+      case "google": return "Google Maps";
+    }
+  }
+
+  function sourceDisabled(source: MapSource): boolean {
+    return source === "offline" && maps.length === 0;
+  }
 </script>
 
 <div class="relative w-full h-full">
-  <div bind:this={mapContainer} class="w-full h-full"></div>
+  <div bind:this={mapContainer} class="w-full h-full" class:hidden={$mapSource === "google"}></div>
+  <div bind:this={googleContainer} class="w-full h-full" class:hidden={$mapSource !== "google"}></div>
 
   {#if isLoading}
     <div class="absolute inset-0 z-20 flex items-center justify-center bg-gray-100/80">
@@ -187,9 +281,23 @@
     </div>
   {/if}
 
-  <!-- Selector de mapas (si hay más de uno) -->
-  {#if maps.length > 1 && !loadError}
-    <div class="absolute top-4 left-4 z-10">
+  <!-- Selector de fuente del mapa -->
+  <div class="absolute top-4 left-1/2 -translate-x-1/2 z-10 flex gap-1 bg-white/90 rounded-lg shadow-md p-1">
+    {#each ["offline", "osm", "google"] as source}
+      {@const src = source as MapSource}
+      <button
+        class="px-3 py-1.5 text-xs font-medium rounded-md transition-colors {src === $mapSource ? 'bg-blue-600 text-white' : 'text-gray-600 hover:bg-gray-200'} {sourceDisabled(src) ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}"
+        onclick={() => switchSource(src)}
+        disabled={sourceDisabled(src)}
+      >
+        {sourceLabel(src)}
+      </button>
+    {/each}
+  </div>
+
+  <!-- Selector de mapas locales (solo en modo offline) -->
+  {#if $mapSource === "offline" && maps.length > 1 && !loadError}
+    <div class="absolute top-16 left-4 z-10">
       <select
         class="text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white shadow-md focus:outline-none focus:ring-2 focus:ring-blue-500"
         onchange={(e) => selectMap((e.target as HTMLSelectElement).value)}

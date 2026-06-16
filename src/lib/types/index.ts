@@ -29,3 +29,5 @@ export interface CursorCoords {
   lat: number;
   lng: number;
 }
+
+export type MapSource = "offline" | "osm" | "google";

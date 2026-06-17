@@ -20,6 +20,10 @@ vite.config.ts.timestamp-*
 .env.*
 !.env.example
 
+# --- Map files ---
+*.mbtiles
+data/maps/
+
 # --- Rust / Tauri ---
 src-tauri/target/
 src-tauri/gen/schemas/

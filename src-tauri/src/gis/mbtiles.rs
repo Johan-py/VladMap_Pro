@@ -104,22 +104,22 @@ impl MbtilesReader {
         Ok(tile_data)
     }
 
-    pub fn has_tile(&self, z: u8, x: u32, y: u32) -> bool {
-        let tile_row = if self.needs_tms_flip() {
-            let max_y = (1u64 << z) - 1;
-            max_y.saturating_sub(y as u64) as u32
-        } else {
-            y
-        };
+    // pub fn has_tile(&self, z: u8, x: u32, y: u32) -> bool {
+    //     let tile_row = if self.needs_tms_flip() {
+    //         let max_y = (1u64 << z) - 1;
+    //         max_y.saturating_sub(y as u64) as u32
+    //     } else {
+    //         y
+    //     };
 
-        self.conn
-            .query_row(
-                "SELECT 1 FROM tiles WHERE zoom_level = ?1 AND tile_column = ?2 AND tile_row = ?3 LIMIT 1",
-                params![z as i64, x as i64, tile_row as i64],
-                |_| Ok(()),
-            )
-            .is_ok()
-    }
+    //     self.conn
+    //         .query_row(
+    //             "SELECT 1 FROM tiles WHERE zoom_level = ?1 AND tile_column = ?2 AND tile_row = ?3 LIMIT 1",
+    //             params![z as i64, x as i64, tile_row as i64],
+    //             |_| Ok(()),
+    //         )
+    //         .is_ok()
+    // }
 
     pub fn tile_count(&self) -> Result<i64, String> {
         self.conn
